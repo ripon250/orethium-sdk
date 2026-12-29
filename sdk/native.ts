@@ -17,6 +17,7 @@ export type Page<T> = {rows:T[];next:string|null};
 type Snapshot<T> = {head:NativeHead} & T;
 type History<T> = Snapshot<{oldest:number|null} & T>;
 export type NativeReceipt = History<{status:'finalized';summary:NativeSummary;block:NativeBlock}|{status:'outsideRecentIndex';summary:null}>;
+export type ReconciledTransfer = {id:string} & ({status:'finalized';summary:NativeSummary;block:NativeBlock}|{status:'outsideRecentIndex';summary:null});
 export type NativeActivity = History<{status:'indexed';transactions:NativeSummary[];block:string;height:number}|{status:'outsideRecentIndex';transactions:null}>;
 
 function checkAccount(a:NativeAccount,address:string) {
@@ -135,6 +136,25 @@ export class NativeReader {
     for(const block of row.blocks){
       checkBlock(block,row.head);
       if(block.height!==height--)throw Error('Nonconsecutive blocks');
+    }
+    return row;
+  }
+  /** Results share a verified tip. An absent ID may be outside the retained window. */
+  async reconcileTransfers(original:readonly string[]):Promise<History<{receipts:ReconciledTransfer[]}>> {
+    const ids=Array.from(original);
+    if(ids.length<1||ids.length>28||new Set(ids).size!==ids.length||
+      !ids.every(id=>typeof id==='string'&&/^[A-F0-9]{64}$/.test(id)))throw Error('Expected 1 to 28 distinct transaction IDs');
+    const row=await this.#request('oth_reconcileTransfers',[ids]);
+    if(!Array.isArray(row.receipts)||row.receipts.length!==ids.length||
+      (row.oldest!==null&&(!amount(row.oldest)||row.oldest<1||row.oldest>row.head.height)))throw Error('Invalid reconciliation window');
+    for(const [i,id] of ids.entries()){
+      const item=row.receipts[i];
+      if(item?.id!==id)throw Error('Mismatched transaction ID');
+      if(item.status==='outsideRecentIndex'&&item.summary===null&&item.block===undefined)continue;
+      checkSummary(item.summary);
+      checkBlock(item.block,row.head);
+      if(item.status!=='finalized'||item.summary.id!==id||item.summary.index>=item.block.transactions||
+        row.oldest===null||item.block.height<row.oldest)throw Error('Invalid reconciled receipt');
     }
     return row;
   }

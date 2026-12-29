@@ -358,4 +358,12 @@ After committee replacement, supply the independently approved plan pin and sign
 
 ## Native signed transfers on loopback
 
-The optional Rust gateway accepts **oth_submitVerified** at POST /rpc. Parameters are the last verified tip as 64 lowercase hex characters and an array of 1 to 48 signed Suite 04 transfers for that network. Each successful response includes previousTip, ordered ids and a newly verified head. Clients must pin genesis, verify every ID and reconcile uncertain outcomes before retrying. The ordinary reader accepts only read methods. See the [gateway client and error handling](docs/BUILD-21.md#submit-through-an-independent-rust-gateway).
+The optional Rust gateway accepts **oth_submitVerified** at POST /rpc. Parameters are the last verified tip as 64 lowercase hex characters and an array of 1 to 48 signed Suite 04 transfers for that network. Each successful response includes previousTip, ordered ids and a newly verified head. Clients must pin genesis, verify every ID and reconcile uncertain outcomes before retrying. The ordinary reader accepts only read methods. See the [gateway client and error handling](docs/BUILD-22.md#submit-through-an-independent-rust-gateway).
+
+## Build 22 native reader and gateway
+
+Use a pinned native reader port for these calls. The application server and raw validator RPC have their own route sets. See the [native reader](docs/BUILD-22.md#run-a-separate-verified-reader) for initialization.
+
+The standalone reader and signed gateway also serve GET requests from local programs. The routes are /api/head, /api/validators, /api/supply, /api/mining, /api/blocks, /api/tokens, /api/account/ADDRESS, /api/portfolio/ADDRESS and /api/receipt/ID. Each result includes its verified head. Block and token pages contain up to 25 entries. Use JSON-RPC for cursors. A missing verified source produces HTTP 503. These routes do not unlock a wallet, create sessions or allow browser origins.
+
+Call oth_reconcileTransfers with positional parameters containing one array of 1 to 28 distinct uppercase 64-digit hexadecimal IDs. The reader returns head, oldest and ordered receipts. A finalized row has id, block and summary. An outsideRecentIndex row has id and a null summary. Absence cannot prove nonpayment. Check the original signed transaction and a full archive before deciding to issue anything again.

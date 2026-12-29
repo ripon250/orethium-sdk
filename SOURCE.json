@@ -1,9 +1,9 @@
 {
   "component": "sdk",
   "sha256": {
-    ".gitattributes": "6f4c397efd859c1775c5cda23ba0ac743afdcc3a4bb5624397661fcc8ac80825",
+    ".gitattributes": "9c1b86fd3e159208d5c4f1ada2ec67946e4a56acd4efbde6ce9ccbb5c78e780e",
     ".gitignore": "70dbb8e7b34d926a6769f6c5c20ac8e0b8577890f6bd79595d073ff5e82aa6bb",
-    "API.md": "30173b0bbdb4b8e3e86b167fea2906d225caf1385e120936ce5b79376be78c9e",
+    "API.md": "7aa27a654faa58523f27ebf6a99573b5db47bd01c8ebaa3db1a7e2a300e7dc86",
     "ARTWORK.md": "ca706287580658389542ffd53ca722d81338522af2e4f8eeacba026fdbe07fae",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE": "7dbcb70192a923277a70102dc739444ee2327becb3017402fd64e403a244b831",
@@ -13,15 +13,15 @@
     "backend/exchange/index.mts": "8202311ff0efca18b23ca27dcb53d3a605d9b92a425ccf172dac5d61b2d6a9ad",
     "backend/exchange/notify.mts": "a3f3307aecaa6bb20fc816de3497b1ba0feab8fed572c541022704816efa4a57",
     "backend/records.mts": "f82478fe29eee0c0611c0d7d42746f8c584f360148fa434acad3b65d377e87c3",
-    "sdk/CLIENTS.md": "aa15f0be5793d249c419728bccd8234803d3b3ddcc357097a1e0931fbb0aaef2",
+    "sdk/CLIENTS.md": "025a0eda729751db8f217e7d31154c987f31568454e748ac0cd252defb57e65c",
     "sdk/connect.mjs": "b1936527873f729d2c3f383b18382a205fe534dbcdffe82b4f13a59b33b9e634",
     "sdk/exchange.d.mts": "8c0c65463dde61ef8830ed2a66563e6884e18ef42ac3f9d548ea423daa201f95",
     "sdk/exchange.mjs": "da050736d9428b88299b2df139150397e6096adbce64763bc121a0b2150dfc40",
     "sdk/index.d.mts": "b6aa803e009db0fe0e7f340097cb017d5dbc10742b5f0dac87b41aefed1c0f5b",
     "sdk/index.mjs": "1f609179b890d780389c01ff93dae9a687a938312352ee4da3f18c6d03ad7837",
     "sdk/light10.mjs": "4a4c2ef4d735346ba2272c0303eb3d6c7705aaa9da12aba3d46c961362dcc161",
-    "sdk/light10.test.mjs": "379db2e36cf0a32bf6af9a90e68c2be4f33e6510f3d97da405e7a58577803d75",
-    "sdk/native.ts": "3b3f2b24ac8c0fd8ba8647f96884d8c0387fffe5fb4e5a17e60a0bc755fa9033",
+    "sdk/light10.test.mjs": "1f4d954268356d838482c436c492f4d13f2091c2c8b88e81232686e50683522e",
+    "sdk/native.ts": "08155f50f213880e8995786ab003575f1736a03c0198dbb7bbd1fd0e46284833",
     "sdk/orethium.php": "a306df4166189760ee5cbabc1e9caeec50fa9bea0d3898b956b35ff6e2e501f5",
     "sdk/orethium.py": "6bd4e7bd2f7a84dc9fd40ab19268eeac9a94480f7f02e5e686cb2ceae217f340",
     "sdk/proofs.mjs": "ba20716e07c6803df17b0161cd0717da11d198056c8bd4625d9a8f087b731620",
@@ -36,5 +36,5 @@
     "typescript/web/proof-format.ts": "21ea6934bb2fb1def1f6d7ab0b9a21eee47f04c7d43e4b9871b5db98027e99f1",
     "typescript/web/publication.ts": "516e4480105cf5ed38b0ee8407b4ca63546386f37bd262061dc0cde95c14b427"
   },
-  "tree": "8f627c8b680141071b2ab3970eb6ea2f8a42b04a"
+  "tree": "c2cd1215279812bed2f3470d0d4d568fec947cc9"
 }

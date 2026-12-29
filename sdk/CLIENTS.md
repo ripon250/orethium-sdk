@@ -96,3 +96,20 @@ echo $result['native']['liquid'], PHP_EOL;
 ```
 
 The class constructors take an optional third argument for the local reader port. Pass only configuration you control. The CLI examples read `OTH_READER_PORT` automatically.
+
+## Reconcile a batch at one verified tip
+
+~~~ts
+import {NativeReader} from './native.ts';
+const reader = new NativeReader(trustedGenesis, 19779);
+const {head, receipts} = await reader.reconcileTransfers(originalIds);
+for (const item of receipts) {
+  if (item.status === 'finalized') {
+    console.log(item.id, item.block.height, head.tip);
+  } else {
+    console.log(item.id, 'Check the original ID on a full archive');
+  }
+}
+~~~
+
+Pass one to 28 distinct IDs saved before sending. This fits a compact request inside the reader's 2,047-byte frame. For larger batches, query subsequent groups and compare tips. Results preserve request order. The local reader executes one search of its bounded certified history. An absent item cannot justify resubmission. Authenticate the executable and provision the genesis digest independently before using the SDK.

@@ -1,3 +1,4 @@
+import {fixtureValue} from '../tools/fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
@@ -29,7 +30,7 @@ test('compact historical verification checks both signature components even on a
   for(const offset of [51,5000]){
     const bad={...pay,signature:mutate(pay.signature,offset)};
     // Only this test signs a synthetic invalid block. No funds or live committee involved.
-    const {block}=buildBlock(parent,genesis,[bad],1,s=>s);
+    const {block}=buildBlock(parent,genesis,[bad],1,(s)=>s);
     const votes=signers.map((key,i)=>({id:i+1,signature:key.sign(voteBytes(i+1,block.hash))}));
     await assert.rejects(verifyArchive({...settings,frame:packBlock({...block,votes})}),/signature/);
   }
@@ -88,8 +89,8 @@ test('compact replay and historical reads switch to a pinned backup on invalid v
       if(req.url==='/api/status'&&!online){
         res.writeHead(503);return res.end();
       }
-      const upstream=await fetch(app.url+req.url);
-      res.writeHead(upstream.status,{'Content-Type':upstream.headers.get('content-type')});
+      const upstream=await fetch(fixtureValue(app).url+req.url);
+      res.writeHead(upstream.status,{'Content-Type':fixtureValue(upstream.headers.get('content-type'))});
       res.end(Buffer.from(await upstream.arrayBuffer()));
     });
     primary.listen(0,'127.0.0.1');await once(primary,'listening');
