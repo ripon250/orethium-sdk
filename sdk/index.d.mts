@@ -1,3 +1,8 @@
+export type Transfer04 = Readonly<{to:Address; amount:number; memo?:string}>;
+export type Review04 = Readonly<{chainId:string; address:Address; publicKey:string; network:string; nonce:number; payment:Transfer04; bytes:Uint8Array}>;
+/** Amounts are integer micro-OTH. These operations never submit to an RPC. */
+export declare function signTransfers04(wallet: Wallet, network:string, firstNonce:number, payments:readonly Transfer04[]):Promise<Tx[]>;
+export declare function approveTransfer04(signer: Pick<Wallet,'address'|'publicKey'>, network:string, nonce:number, payment:Transfer04, approve:(review:Review04)=>Promise<string>):Promise<Tx>;
 export type Address = `OTH${string}`;
 export type Wallet = { address: Address; publicKey: string; privateKey: string };
 export type Action = { type: string; [field: string]: unknown };

@@ -356,3 +356,6 @@ The gateway and Devnet both return `from`, `available` and `staked` for a simula
 
 After committee replacement, supply the independently approved plan pin and signed lineage with your genesis pin when streaming. The gateway verifies the transition history. See [operating steps](NETWORK-20.md) for storage, recovery and supported profiles.
 
+## Native signed transfers on loopback
+
+The optional Rust gateway accepts **oth_submitVerified** at POST /rpc. Parameters are the last verified tip as 64 lowercase hex characters and an array of 1 to 48 signed Suite 04 transfers for that network. Each successful response includes previousTip, ordered ids and a newly verified head. Clients must pin genesis, verify every ID and reconcile uncertain outcomes before retrying. The ordinary reader accepts only read methods. See the [gateway client and error handling](docs/BUILD-21.md#submit-through-an-independent-rust-gateway).

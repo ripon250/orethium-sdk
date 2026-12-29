@@ -5,7 +5,7 @@ import {compactSource, verifyArchive} from './light10.mjs';
 export {createProof,verifyProof,signLogin} from './proofs.mjs';
 export {buildPublication,matchPublication} from '../web/publication.js';
 export { generateFastWallet, generateEnvelopeWallet, keyVersion } from '../ledger/index.mjs';
-import { signBatch,keyVersion,generateWallet, signTx, validAddress, UNIT, SUPPLY } from '../ledger/index.mjs';
+import { addressFromPublicKey,makeTx,signingBytes,verifyTx,CHAIN_ID,signBatch,keyVersion,generateWallet, signTx, validAddress, UNIT, SUPPLY } from '../ledger/index.mjs';
 export { generateWallet, signTx, validAddress, UNIT };
 export function amount(value) {
   if(typeof value!=='string'&&typeof value!=='number')throw Error('Expected a decimal amount');
@@ -20,6 +20,44 @@ export function amount(value) {
 function validMemo(memo){
   return typeof memo==='string'&&memo.length<=120&&memo.isWellFormed()&&
     (memo===''||(memo.trim().length>0&&!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(memo)));
+}
+function transferPlan(signer,network,first,payments){
+  if(keyVersion(signer.publicKey)!==4||addressFromPublicKey(signer.publicKey)!==signer.address)
+    throw Error('Expected a matching Suite 04 wallet');
+  if(typeof network!=='string'||!/^[a-f0-9]{64}$/.test(network))throw Error('Expected a network pin');
+  if(!Array.isArray(payments)||payments.length<1||payments.length>48||
+    !Number.isSafeInteger(first)||first<1||first>Number.MAX_SAFE_INTEGER-(payments.length-1))
+    throw Error('Expected 1 to 48 transfers with consecutive positive nonces');
+  let remaining=SUPPLY;
+  return Array.from(payments,(row,index)=>{
+    if(!row||Object.getPrototypeOf(row)!==Object.prototype||
+       Reflect.ownKeys(row).some(k=>k!=='to'&&k!=='amount'&&k!=='memo'))throw Error('Unexpected transfer field');
+    const {to,amount,memo}=row;
+    if(!validAddress(to)||to===signer.address||!Number.isSafeInteger(amount)||amount<=0||amount>remaining||
+       (memo!==undefined&&!validMemo(memo)))throw Error('Invalid transfer');
+    remaining-=amount;
+    const payment=memo===undefined?{to,amount}:{to,amount,memo};
+    return {payment,nonce:first+index,action:{type:'transfer',...payment,network}};
+  });
+}
+// Validate and snapshot the complete plan before handing work to the native
+// signing pool. Every row still produces two independent signatures.
+export async function signTransfers04(wallet,network,firstNonce,payments){
+  const signer={address:wallet.address,publicKey:wallet.publicKey,privateKey:wallet.privateKey};
+  const plan=transferPlan(signer,network,firstNonce,payments);
+  return signBatch(plan.map(({nonce,action})=>({wallet:signer,nonce,action})));
+}
+// External devices must reconstruct and display the canonical intent. Never
+// request a private key, accept a replacement transaction or trust a device ID.
+export async function approveTransfer04(signer,network,nonce,
+  payment,approve){
+  const {address,publicKey}=signer;
+  const [plan]=transferPlan({address,publicKey},network,nonce,[payment]);
+  const bytes=Uint8Array.from(signingBytes(address,nonce,plan.action,publicKey));
+  const signature=await approve(Object.freeze({chainId:CHAIN_ID,address,publicKey,network,nonce,payment:Object.freeze(plan.payment),bytes}));
+  const tx=makeTx(address,nonce,plan.action,publicKey,signature);
+  if(!verifyTx(tx))throw Error('Missing or invalid hybrid approval');
+  return tx;
 }
 function checkBudget(account,total,recipients){
   if(!Number.isSafeInteger(account.balance)||total>account.balance)

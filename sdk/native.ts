@@ -42,6 +42,8 @@ function checkPage(page:Page<NativeToken>,cursor:string,limit:number,owned:boole
   }
   if(page.next!==null&&(page.rows.length!==limit||page.next!==cursor))throw Error('Invalid page cursor');
 }
+import type {Tx} from './index.mjs';
+const write=Symbol('verified-transfer');
 export class NativeReader {
   #pin:string;
   #url:string;
@@ -54,7 +56,7 @@ export class NativeReader {
     this.#pin=pin;
     this.#url='http://127.0.0.1:'+port+'/rpc';
   }
-  async #request(method:string,params:(string|number|string[])[]=[]){
+  async #request(method:string,params:unknown[]=[]){
     const id=++this.#seq;
     const response=await fetch(this.#url,{method:'POST',redirect:'error',credentials:'omit',
       headers:{'content-type':'application/json'},body:JSON.stringify({id,jsonrpc:'2.0',method,params}),
@@ -73,6 +75,37 @@ export class NativeReader {
     this.#tip=head.tip;
     this.#network=head.network;
     return row.result;
+  }
+  async [write](anchor:NativeHead,signed:readonly Tx[]):Promise<Snapshot<{ids:string[];previousTip:string}>>{
+    const {genesis,network,height,tip,transactions}=anchor;
+    if(genesis!==this.#pin||!hex(tip)||!hex(network)||!amount(height)||!amount(transactions)||
+      (this.#network&&network!==this.#network)||height<this.#height||(height===this.#height&&tip!==this.#tip))
+      throw Error('Stale or unpinned head');
+    if(!Array.isArray(signed)||!signed.length||signed.length>48)throw Error('Expected 1 to 48 signed transfers');
+    // Copy plain data once. Reject wallet objects or metadata before any I/O.
+    const batch:Tx[]=structuredClone(signed);
+    const ids=Array.from(batch,tx=>{
+      const a=tx?.action;
+      const key=tx?.publicKey, sig=tx?.signature;
+      if(!tx||Object.keys(tx).sort().join(',')!=='action,chainId,from,id,nonce,publicKey,signature'||
+        tx.chainId!=='orethium-local-1'||typeof tx.from!=='string'||!/^OTH[A-Za-z2-7]{58}$/.test(tx.from)||
+        !amount(tx.nonce)||!tx.nonce||typeof tx.id!=='string'||!/^[A-F0-9]{64}$/.test(tx.id)||
+        typeof key!=='string'||typeof sig!=='string'||key.length!==2668||sig.length!==51968||
+        !/^B[A-P][A-Za-z0-9+/]*={0,2}$/.test(key)||!/^B[A-P][A-Za-z0-9+/]*={0,2}$/.test(sig)||
+        !a||a.type!=='transfer'||a.network!==network||!amount(a.amount)||!a.amount||
+        typeof a.to!=='string'||!/^OTH[A-Za-z2-7]{58}$/.test(a.to)||
+        Object.keys(a).some(k=>!['network','type','to','amount','memo'].includes(k))||
+        (a.memo!==undefined&&(typeof a.memo!=='string'||a.memo.length>120)))
+        throw Error('Expected signed Suite 04 transfer for this network');
+      return tx.id;
+    });
+    if(new Set(ids).size!==ids.length)throw Error('Duplicate intent');
+    const result=await this.#request('oth_submitVerified',[tip,batch]);
+    if(result.previousTip!==tip||result.head.network!==network||result.head.height!==height+1||
+      result.head.transactions!==transactions+ids.length||result.head.tip===tip||
+      !Array.isArray(result.ids)||result.ids.length!==ids.length||ids.some((id,i)=>id!==result.ids[i]))
+      throw Error('Unconfirmed receipt. Reconcile original IDs before retrying');
+    return result;
   }
   async head():Promise<NativeHead>{return (await this.#request('oth_getHead')).head}
   async account(address:string):Promise<{head:NativeHead;account:NativeAccount}> {
@@ -140,4 +173,11 @@ export class NativeReader {
       throw Error('Unexpected validator configuration');
     return row;
   }
+}
+
+/** Explicit opt-in to the local Rust gateway. A timeout is an unknown outcome.
+ * Reconcile the original IDs through receiptSummary() before retrying. */
+export class NativeGateway extends NativeReader {
+  constructor(pin:string,port=19780){super(pin,port)}
+  submitVerified(head:NativeHead,signed:readonly Tx[]){return this[write](head,signed)}
 }

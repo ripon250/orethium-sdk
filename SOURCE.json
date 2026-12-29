@@ -1,9 +1,9 @@
 {
   "component": "sdk",
   "sha256": {
-    ".gitattributes": "9895889076986244df748afc08ebde94e261d1f47929929da5684da8ebc4bff9",
+    ".gitattributes": "6f4c397efd859c1775c5cda23ba0ac743afdcc3a4bb5624397661fcc8ac80825",
     ".gitignore": "70dbb8e7b34d926a6769f6c5c20ac8e0b8577890f6bd79595d073ff5e82aa6bb",
-    "API.md": "bf77c0bb857d050a135c940009f074285e9078649a4c0470a12b54809bc44543",
+    "API.md": "30173b0bbdb4b8e3e86b167fea2906d225caf1385e120936ce5b79376be78c9e",
     "ARTWORK.md": "ca706287580658389542ffd53ca722d81338522af2e4f8eeacba026fdbe07fae",
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE": "7dbcb70192a923277a70102dc739444ee2327becb3017402fd64e403a244b831",
@@ -17,17 +17,17 @@
     "sdk/connect.mjs": "b1936527873f729d2c3f383b18382a205fe534dbcdffe82b4f13a59b33b9e634",
     "sdk/exchange.d.mts": "8c0c65463dde61ef8830ed2a66563e6884e18ef42ac3f9d548ea423daa201f95",
     "sdk/exchange.mjs": "da050736d9428b88299b2df139150397e6096adbce64763bc121a0b2150dfc40",
-    "sdk/index.d.mts": "219462048659de99897088a7cd93c6b4400913325faeca60e464829051ee9d88",
-    "sdk/index.mjs": "0fe7bbad9128437cdf19087dad39ee5f07ff63188b44666cb284f82d374bc393",
+    "sdk/index.d.mts": "b6aa803e009db0fe0e7f340097cb017d5dbc10742b5f0dac87b41aefed1c0f5b",
+    "sdk/index.mjs": "1f609179b890d780389c01ff93dae9a687a938312352ee4da3f18c6d03ad7837",
     "sdk/light10.mjs": "4a4c2ef4d735346ba2272c0303eb3d6c7705aaa9da12aba3d46c961362dcc161",
-    "sdk/light10.test.mjs": "d9b91bf74fc88f44757e494768236d3d6c12f2e5a240e417a1f9cfe80ed24bb7",
-    "sdk/native.ts": "7f9c284b3f1a9b3a7904b8306de93818e8fa2e0c9cfaed1b8243767f66ead9cd",
+    "sdk/light10.test.mjs": "379db2e36cf0a32bf6af9a90e68c2be4f33e6510f3d97da405e7a58577803d75",
+    "sdk/native.ts": "3b3f2b24ac8c0fd8ba8647f96884d8c0387fffe5fb4e5a17e60a0bc755fa9033",
     "sdk/orethium.php": "a306df4166189760ee5cbabc1e9caeec50fa9bea0d3898b956b35ff6e2e501f5",
     "sdk/orethium.py": "6bd4e7bd2f7a84dc9fd40ab19268eeac9a94480f7f02e5e686cb2ceae217f340",
     "sdk/proofs.mjs": "ba20716e07c6803df17b0161cd0717da11d198056c8bd4625d9a8f087b731620",
     "typescript/sdk/connect.mts": "1c59c40f87250a7004b31b09e8516a979abcb65079a2e9efd6192719f9b84aaf",
     "typescript/sdk/exchange.mts": "a12d8643ed37fb63c4c7fd32e2871d0410394c92fd63ad11a84f31f8331621c7",
-    "typescript/sdk/index.mts": "e7b78f255dcc17287f3b53bec54ab38451f35d0fb39e6b11a6ea62f25fa68500",
+    "typescript/sdk/index.mts": "7ddaa51e8b367d662f77992abcbb0be2a84e5ed0c2423312ccc46618203a649c",
     "typescript/sdk/light10.mts": "d2fbe294d39ca4849bff7b6e39e4c87bb5b5076f147f0ef21459344518f77842",
     "typescript/sdk/proofs.mts": "264669bf7712d28124195108f9152b310f8ed95c1c9605547e52901bb9bce511",
     "typescript/sdk/tsconfig.json": "044413146f6f3ac724ec3469c547fbb12816977f658358314e5bd584187e2bd4",
@@ -36,5 +36,5 @@
     "typescript/web/proof-format.ts": "21ea6934bb2fb1def1f6d7ab0b9a21eee47f04c7d43e4b9871b5db98027e99f1",
     "typescript/web/publication.ts": "516e4480105cf5ed38b0ee8407b4ca63546386f37bd262061dc0cde95c14b427"
   },
-  "tree": "a42592ea18c2ed7e4d6f6b40ded1a51ac1eb0cb5"
+  "tree": "8f627c8b680141071b2ab3970eb6ea2f8a42b04a"
 }
