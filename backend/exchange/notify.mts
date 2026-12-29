@@ -1,3 +1,6 @@
+import type {Credit,Orethium} from '../sdk/index.mjs';
+interface Merchant {network:string;recipient:string;symbols:string[];local:{publicKey:string;privateKey:string};remote:string}
+interface Packet {channel:string;nonce:string;timestamp:number;event:Credit;signature:string}
 // Loopback only. Delivery is at least once. An accepted event and a duplicate
 // share one durable inbox entry. No invoice settlement or spend is automatic.
 import {DatabaseSync} from 'node:sqlite';
@@ -11,20 +14,20 @@ import {envelopeSigner,HybridVerifier,FAST,signatureSize,parseEnvelope} from '..
 import {canonical,check} from '../network/protocol.mjs';
 
 const maxBytes=60_000;
-const hex=x=>typeof x==='string' && /^[0-9a-f]{64}$/.test(x);
-const positive=n=>Number.isSafeInteger(n)&&n>0;
-const validPort=n=>positive(n)&&n<65536;
-const exact=(value,keys)=>check(value && Object.getPrototypeOf(value)===Object.prototype &&
+const hex=(x:unknown)=>typeof x==='string' && /^[0-9a-f]{64}$/.test(x);
+const positive=(n:unknown):n is number=>typeof n==="number"&&Number.isSafeInteger(n)&&n>0;
+const validPort=(n:number)=>positive(n)&&n<65536;
+const exact=(value:object,keys:readonly string[])=>check(value && Object.getPrototypeOf(value)===Object.prototype &&
   Object.keys(value).length===keys.length && keys.every(k=>Object.hasOwn(value,k)), 'Unexpected webhook fields');
-const validSymbol=s=>typeof s==='string' && /^[A-Z][A-Z0-9]{1,11}$/.test(s);
+const validSymbol=(s:unknown)=>typeof s==='string' && /^[A-Z][A-Z0-9]{1,11}$/.test(s);
 const path='/oth/events';
 const json='application/json';
-const digest=value=>createHash('sha3-256').update(canonical(value)).digest('hex');
-const bytes=(kind,value)=>Buffer.from('OTH/webhook/v1/'+kind+'\0'+canonical(value));
+const digest=(value:unknown)=>createHash('sha3-256').update(canonical(value)).digest('hex');
+const bytes=(kind:string,value:unknown)=>Buffer.from('OTH/webhook/v1/'+kind+'\0'+canonical(value));
 const fields=['eventId','txId','index','height','blockHash','from','operator','to','amount','assetId','symbol','kind','memo'];
 const eventTypes=new Set(['transfer','relay','multiTransfer','sendName','requestPay','sendToken','transferFromToken']);
 
-function settings(config,inbox) {
+function settings(config:Merchant,inbox:boolean) {
   const {network,recipient,symbols,local,remote}=config;
   check(hex(network)&&validAddress(recipient),'Expected pinned network and valid merchant address');
   check(Array.isArray(symbols)&&symbols.length>0&&symbols.length<=256&&[...symbols].every(validSymbol)&&
@@ -33,7 +36,7 @@ function settings(config,inbox) {
     typeof key==='string' && keyVersion(key)===FAST && addressFromPublicKey(key)!==recipient),
     'Use two distinct dedicated suite 04 webhook keys separate from the merchant address');
   // Require separate authorities for delivery and acknowledgement.
-  const components=key=>parseEnvelope(Buffer.from(key,'base64'),'publicKey',FAST).parts;
+  const components=(key:string)=>parseEnvelope(Buffer.from(key,'base64'),'publicKey',FAST).parts;
   const peer=components(remote);
   check(components(local.publicKey).every((part,i)=>!Buffer.from(part).equals(peer[i])),
     'Webhook identities must use independent key components');
@@ -45,7 +48,7 @@ function settings(config,inbox) {
   return {policy,channel,signer,verifier};
 }
 
-function validateEvent(value,policy) {
+function validateEvent(value:Credit,policy:ReturnType<typeof settings>["policy"]) {
   exact(value,fields);
   const {network,symbols,recipient}=policy;
   const {eventId,txId,index,height,blockHash,from,operator,to,amount,assetId,symbol,kind,memo}=value;
@@ -57,20 +60,20 @@ function validateEvent(value,policy) {
     (index===0 || kind==='multiTransfer') && typeof memo==='string' && memo.length<=120,'Invalid merchant credit');
 }
 
-function signatureBytes(signature) {
+function signatureBytes(signature:string) {
   check(typeof signature==='string' && signature.length===Math.ceil(signatureSize(FAST)/3)*4,'Expected suite 04 webhook signature');
   const data=Buffer.from(signature,'base64');
   check(signature===data.toString('base64'),'Invalid webhook signature');
   return data;
 }
-async function authenticate(verifier,kind,value,signature) {
+async function authenticate(verifier:HybridVerifier,kind:string,value:object,signature:string) {
   check(await verifier.verifyAsync(bytes(kind,value),signatureBytes(signature)),
     'Invalid webhook signature');
 }
 
 // Files are operator-selected inside a private directory. Never replace an
 // existing DB or silently initialize an unrelated file.
-function openStorage(file,channel) {
+function openStorage(file:string,channel:string) {
   const filename=resolve(file);
   check(filename.endsWith('.sqlite'),'Use a separate .sqlite file');
   const meta=lstatSync(filename,{throwIfNoEntry:false});
@@ -87,13 +90,13 @@ function openStorage(file,channel) {
       db.prepare('INSERT INTO webhook VALUES (?)').run(channel);
       db.exec('COMMIT');
     }
-    check(db.prepare('PRAGMA quick_check').get().quick_check==='ok' &&
+    check(db.prepare('PRAGMA quick_check').get()?.quick_check==='ok' &&
       db.prepare('SELECT channel FROM webhook').get()?.channel===channel,'Wrong or damaged merchant inbox');
     return db;
   } catch(error) { db.close(); throw error; }
 }
 
-export function openMerchantInbox({file,...config}) {
+export function openMerchantInbox({file,...config}:Merchant & {file:string}) {
   const {policy,channel,signer,verifier}=settings(config,true);
   const db=openStorage(file,channel);
   const insert=db.prepare('INSERT INTO inbox(eventId,event,receivedAt,proof) VALUES (?,?,?,?) ON CONFLICT(eventId) DO NOTHING');
@@ -101,7 +104,7 @@ export function openMerchantInbox({file,...config}) {
   const existing=db.prepare(columns+' WHERE eventId=?');
   const select=db.prepare(columns+' WHERE seq>? ORDER BY seq LIMIT ?');
   /** @param {Record<string,import('node:sqlite').SQLOutputValue>} row */
-  function checkedDelivery(row) {
+  function checkedDelivery(row:Record<string,import('node:sqlite').SQLOutputValue>) {
     const {seq,eventId,event,receivedAt,proof}=row;
     // The delivery timestamp controls admission only. A stored receipt should
     // remain verifiable long after its original live delivery window.
@@ -120,7 +123,7 @@ export function openMerchantInbox({file,...config}) {
       throw Error('Inconsistent merchant inbox record. Reconcile with the deposit journal',{cause});
     }
   }
-  async function receive(input) {
+  async function receive(input:Packet) {
     const packet=structuredClone(input);
     exact(packet,['channel','timestamp','nonce','event','signature']);
     const {signature,...message}=packet;
@@ -148,7 +151,7 @@ export function openMerchantInbox({file,...config}) {
   return {receive,history,close(){db.close()}};
 }
 
-async function readPayload(stream) {
+async function readPayload(stream:import("node:http").IncomingMessage) {
   const chunks=[];
   let count=0;
   for await (const buf of stream) {
@@ -162,9 +165,9 @@ async function readPayload(stream) {
   return parsed;
 }
 
-export async function listenMerchant(inbox,{port=0}={}) {
+export async function listenMerchant(inbox:Pick<ReturnType<typeof openMerchantInbox>,"receive">,{port=0}={}) {
   check(port===0||validPort(port),'Invalid listener port');
-  let active=0, host;
+  let active=0, host:string;
   const server=createServer({headersTimeout:5000,requestTimeout:7000,keepAliveTimeout:1000},async(req,res)=>{
     const {headers}=req;
     res.setHeader('Cache-Control','no-store');
@@ -189,7 +192,7 @@ export async function listenMerchant(inbox,{port=0}={}) {
   return {port:bound.port,close:()=>new Promise<void>((ok,fail)=>server.close(e=>e?fail(e):ok()))};
 }
 
-function sendLocal(port,packet) {
+function sendLocal(port:number,packet:Packet) {
   const body=Buffer.from(canonical(packet));
   check(body.length<=maxBytes,'Webhook exceeds byte limit');
   return new Promise<{signature:string,nonce:string,eventId:string,channel:string,delivery:string,stored:boolean}>((ok,fail)=>{
@@ -207,7 +210,7 @@ function sendLocal(port,packet) {
 
 // The persistent deposit journal doubles as a replayable outbox. A fresh
 // relay begins at entry zero and the merchant's inbox deduplicates by leg.
-export function merchantRelay({index=undefined,reader=undefined,port,...config}) {
+export function merchantRelay({index,reader,port,...config}:Merchant & {index:ReturnType<typeof import("./index.mjs").openIndex>;reader:Orethium;port:number}) {
   check(validPort(port),'Use a destination port on IPv4 loopback');
   const {policy,channel,signer,verifier}=settings(config,false);
   let after=0, active=false;
@@ -250,7 +253,7 @@ export function merchantRelay({index=undefined,reader=undefined,port,...config})
     } finally { active=false; }
   }
   /** @param {{signal:AbortSignal,interval?:number,onError:(error:Error)=>unknown}} options */
-  async function run({signal,interval=3000,onError}) {
+  async function run({signal,interval=3000,onError}:{signal:AbortSignal;interval?:number;onError:(error:Error)=>unknown}) {
     check(signal instanceof AbortSignal && positive(interval) && interval>=500 && interval<=60_000 &&
       typeof onError==='function','Provide cancellation, error reporting and 500 to 60000 ms interval');
     let wait=interval;
@@ -259,7 +262,7 @@ export function merchantRelay({index=undefined,reader=undefined,port,...config})
         const result=await flush();
         wait=result.more?0:interval;
       } catch(error) {
-        await onError(error);
+        await onError(error instanceof Error?error:Error("Merchant scan failed"));
         wait=Math.min(60_000,Math.max(interval,wait*2));
       }
       if(wait && !signal.aborted)await pause(wait,undefined,{signal}).catch(e=>{if(e.name!=='AbortError')throw e});

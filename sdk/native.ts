@@ -10,6 +10,38 @@ export type NativeAccount = {
 export type NativeSupply = {cap:number; issued:number; decimals:number};
 const hex=(text:unknown)=>typeof text==='string' && /^[0-9a-f]{64}$/.test(text);
 const amount=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>=0;
+export type NativeBlock = {height:number;hash:string;stateRoot:string;timestamp:number;transactions:number;votes:number};
+export type NativeSummary = {index:number;id:string;from:string;type:string;nonce:number;amount:number|null;symbol:string|null;to:string|null};
+export type NativeToken = {symbol:string;name:string;owner:string;supply:number;balance:number|null;creatorFeeBps:number|null};
+export type Page<T> = {rows:T[];next:string|null};
+type Snapshot<T> = {head:NativeHead} & T;
+type History<T> = Snapshot<{oldest:number|null} & T>;
+export type NativeReceipt = History<{status:'finalized';summary:NativeSummary;block:NativeBlock}|{status:'outsideRecentIndex';summary:null}>;
+export type NativeActivity = History<{status:'indexed';transactions:NativeSummary[];block:string;height:number}|{status:'outsideRecentIndex';transactions:null}>;
+
+function checkAccount(a:NativeAccount,address:string) {
+  if(!a||a.address!==address||![a.balance,a.staked,a.nonce,a.mined,a.rewards].every(amount))throw Error('Invalid account response');
+}
+function checkBlock(b:NativeBlock,head:NativeHead) {
+  if(!b||![b.height,b.timestamp,b.transactions,b.votes].every(amount)||!hex(b.hash)||!hex(b.stateRoot)||
+    b.height<1||b.height>head.height||(b.height===head.height&&(b.hash!==head.tip||b.stateRoot!==head.stateRoot)))
+    throw Error('Invalid block summary');
+}
+function checkSummary(tx:NativeSummary){
+  if(!tx||typeof tx.id!=='string'||!/^[A-F0-9]{64}$/.test(tx.id)||!amount(tx.index)||!amount(tx.nonce)||
+    typeof tx.type!=='string'||typeof tx.from!=='string'||(tx.amount!==null&&!amount(tx.amount))||
+    (tx.to!==null&&typeof tx.to!=='string')||(tx.symbol!==null&&typeof tx.symbol!=='string'))throw Error('Invalid activity summary');
+}
+function checkPage(page:Page<NativeToken>,cursor:string,limit:number,owned:boolean) {
+  if(!Array.isArray(page?.rows)||page.rows.length>limit)throw Error('Invalid token page');
+  for(const item of page.rows){
+    if(typeof item?.symbol!=='string'||item.symbol<=cursor||typeof item.name!=='string'||typeof item.owner!=='string'||
+      !amount(item.supply)||(item.creatorFeeBps!==null&&!amount(item.creatorFeeBps))||
+      (owned?(!amount(item.balance)||!item.balance||item.balance>item.supply):item.balance!==null))throw Error('Invalid token');
+    cursor=item.symbol;
+  }
+  if(page.next!==null&&(page.rows.length!==limit||page.next!==cursor))throw Error('Invalid page cursor');
+}
 export class NativeReader {
   #pin:string;
   #url:string;
@@ -22,7 +54,7 @@ export class NativeReader {
     this.#pin=pin;
     this.#url='http://127.0.0.1:'+port+'/rpc';
   }
-  async #request(method:string,params:string[]=[]){
+  async #request(method:string,params:(string|number|string[])[]=[]){
     const id=++this.#seq;
     const response=await fetch(this.#url,{method:'POST',redirect:'error',credentials:'omit',
       headers:{'content-type':'application/json'},body:JSON.stringify({id,jsonrpc:'2.0',method,params}),
@@ -45,8 +77,7 @@ export class NativeReader {
   async head():Promise<NativeHead>{return (await this.#request('oth_getHead')).head}
   async account(address:string):Promise<{head:NativeHead;account:NativeAccount}> {
     const row=await this.#request('oth_getAccount',[address]);
-    const a=row.account;
-    if(!a||a.address!==address||![a.balance,a.staked,a.nonce,a.mined,a.rewards].every(amount))throw Error('Invalid account response');
+    checkAccount(row.account,address);
     return row;
   }
   async supply():Promise<{head:NativeHead;supply:NativeSupply}>{
@@ -54,6 +85,59 @@ export class NativeReader {
     const s=row.supply;
     if(!s||s.cap!==1_000_000_000_000_000||s.decimals!==6||!amount(s.issued)||s.issued>s.cap)
       throw Error('Invalid supply response');
+    return row;
+  }
+  async accounts(addresses:readonly string[]):Promise<Snapshot<{accounts:NativeAccount[]}>> {
+    const keys=[...addresses];
+    if(!keys.length||keys.length>16||new Set(keys).size!==keys.length)throw Error('Expected 1 to 16 distinct addresses');
+    const row=await this.#request('oth_getAccounts',[keys]);
+    if(!Array.isArray(row.accounts)||row.accounts.length!==keys.length)throw Error('Invalid account list');
+    keys.forEach((key,i)=>checkAccount(row.accounts[i],key));
+    return row;
+  }
+  async recentBlocks(limit=10):Promise<History<{blocks:NativeBlock[]}>> {
+    const row=await this.#request('oth_recentBlocks',[limit]);
+    if(!Array.isArray(row.blocks)||row.blocks.length>limit)throw Error('Invalid block list');
+    let height=row.head.height;
+    for(const block of row.blocks){
+      checkBlock(block,row.head);
+      if(block.height!==height--)throw Error('Nonconsecutive blocks');
+    }
+    return row;
+  }
+  async receiptSummary(id:string):Promise<NativeReceipt> {
+    const row=await this.#request('oth_getReceiptSummary',[id]);
+    if(row.status==='outsideRecentIndex'&&row.summary===null)return row;
+    checkSummary(row.summary);
+    checkBlock(row.block,row.head);
+    if(row.status!=='finalized'||row.summary.id!==id||row.summary.index>=row.block.transactions)throw Error('Invalid receipt');
+    return row;
+  }
+  async activity(address:string,height:number):Promise<NativeActivity> {
+    const row=await this.#request('oth_getActivity',[address,height]);
+    if(row.status==='outsideRecentIndex'&&row.transactions===null)return row;
+    if(row.status!=='indexed'||!hex(row.block)||row.height!==height||height>row.head.height||
+      (height===row.head.height&&row.block!==row.head.tip)||!Array.isArray(row.transactions))throw Error('Invalid activity');
+    row.transactions.forEach(checkSummary);
+    return row;
+  }
+  async portfolio(address:string,cursor='',limit=25):Promise<Snapshot<{account:NativeAccount;tokens:Page<NativeToken>}>> {
+    const row=await this.#request('oth_portfolio',[address,cursor,limit]);
+    checkAccount(row.account,address);
+    checkPage(row.tokens,cursor,limit,true);
+    return row;
+  }
+  async tokens(cursor='',limit=25):Promise<Snapshot<{tokens:Page<NativeToken>}>> {
+    const row=await this.#request('oth_listTokens',[cursor,limit]);
+    checkPage(row.tokens,cursor,limit,false);
+    return row;
+  }
+  async validators():Promise<Snapshot<{suite:4;seats:4|7;quorum:3|5;publicLaunch:false;requiredSignatures:string[];transitions:number}>> {
+    const row=await this.#request('oth_getValidators');
+    if(row.suite!==4||row.seats!==row.head.leaderOrder.length||row.quorum!==(row.seats===4?3:5)||
+      row.publicLaunch!==false||!amount(row.transitions)||!Array.isArray(row.requiredSignatures)||
+      row.requiredSignatures.length!==2||row.requiredSignatures[0]!=='ML-DSA-65'||row.requiredSignatures[1]!=='SLH-DSA-SHA2-192f')
+      throw Error('Unexpected validator configuration');
     return row;
   }
 }

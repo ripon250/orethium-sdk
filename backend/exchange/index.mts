@@ -1,3 +1,10 @@
+import type {Orethium,Address,Credit} from '../sdk/index.mjs';
+import type {Checkpoint} from '../sdk/exchange.mjs';
+type DBRow=Record<string,import('node:sqlite').SQLOutputValue>;
+interface Policy {
+  network:string;genesis:string;confirmations:number;addresses:Address[];
+  symbols:string[];additionalCustody?:Address[];
+}
 // Local, watch-only deposit accounting for the certified Orethium reader.
 import {DatabaseSync} from 'node:sqlite';
 import {lstatSync, writeFileSync} from 'node:fs';
@@ -6,15 +13,15 @@ import {validAddress} from '../sdk/index.mjs';
 import {connectExchange} from '../sdk/exchange.mjs';
 import {canonical, check} from '../network/protocol.mjs';
 
-const hex = s => typeof s==='string' && /^[0-9a-f]{64}$/.test(s);
-const positive = n => Number.isSafeInteger(n) && n>0;
+const hex = (s:unknown):s is string => typeof s==='string' && /^[0-9a-f]{64}$/.test(s);
+const positive = (n:unknown):n is number => typeof n==="number" && Number.isSafeInteger(n) && n>0;
 const format = 'OTH-DEPOSITS-1';
 function unique<T>(items:T[], validate:(item:T)=>boolean, min:number, max:number) {
   check(Array.isArray(items) && items.length>=min && items.length<=max &&
     [...items].every(validate) && new Set(items).size===items.length,'Invalid, missing or duplicate deposit policy item');
   return [...items].sort();
 }
-function policy(raw) {
+function policy(raw:Policy) {
   check(raw && Object.getPrototypeOf(raw)===Object.prototype &&
     Object.keys(raw).every(k=>['genesis','network','addresses','symbols','confirmations','additionalCustody'].includes(k)),
     'Unexpected deposit policy fields');
@@ -29,7 +36,7 @@ function policy(raw) {
   return {format,genesis,network,confirmations,addresses,symbols,additionalCustody};
 }
 
-async function checkedSource(node,p,checkpoint) {
+async function checkedSource(node:Orethium,p:Policy,checkpoint:{height:number}) {
   const adapter=await connectExchange(node,p.genesis);
   check(adapter.network===p.network,'Deposit network mismatch');
   const tip=await node.status();
@@ -40,7 +47,7 @@ async function checkedSource(node,p,checkpoint) {
   return adapter;
 }
 
-function initialize(db:import('node:sqlite').DatabaseSync,p) {
+function initialize(db:import('node:sqlite').DatabaseSync,p:Policy) {
   db.exec(`BEGIN IMMEDIATE;
     CREATE TABLE settings(id INTEGER PRIMARY KEY CHECK(id=1), policy TEXT NOT NULL) STRICT;
     CREATE TABLE blocks(height INTEGER PRIMARY KEY CHECK(height>=0), hash TEXT NOT NULL UNIQUE,
@@ -58,7 +65,7 @@ function initialize(db:import('node:sqlite').DatabaseSync,p) {
 
 // Verify the configured source before creating anything on disk. Never replace
 // an existing file. Opening an index and creating one are separate operations.
-export async function createIndex(file,config,node) {
+export async function createIndex(file:string,config:Policy,node:Orethium) {
   const p=policy(config);
   await checkedSource(node,p,{height:0});
   const path=resolve(file);
@@ -72,7 +79,7 @@ export async function createIndex(file,config,node) {
   } finally { db.close() }
 }
 
-export function openIndex(file,config,{readOnly=false}={}) {
+export function openIndex(file:string,config:Policy,{readOnly=false}={}) {
   const p=policy(config);
   const path=resolve(file);
   check(path.endsWith('.sqlite') && lstatSync(path).isFile(),'Expected an existing deposit index');
@@ -85,11 +92,11 @@ export function openIndex(file,config,{readOnly=false}={}) {
   try {
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=2500; PRAGMA synchronous=FULL;');
     loadPolicy();
-    check(db.prepare('PRAGMA quick_check').get().quick_check==='ok' &&
+    check(db.prepare('PRAGMA quick_check').get()?.quick_check==='ok' &&
       !db.prepare('PRAGMA foreign_key_check').get(),'Invalid local index');
     const initial=db.prepare('SELECT * FROM blocks WHERE height=0').get();
     check(initial?.hash===p.genesis && initial.deliveries===0 &&
-      db.prepare('SELECT count(*) = max(height)+1 AS ok FROM blocks').get().ok===1 &&
+      db.prepare('SELECT count(*) = max(height)+1 AS ok FROM blocks').get()?.ok===1 &&
       !db.prepare('SELECT 1 FROM blocks b WHERE b.deliveries != (SELECT COUNT(*) FROM events WHERE height=b.height) LIMIT 1').get(),
       'Missing deposit records. Rebuild separately from genesis');
   } catch(error) { db.close(); throw error }
@@ -101,9 +108,9 @@ export function openIndex(file,config,{readOnly=false}={}) {
       throw Error('Invalid deposit checkpoint. Verify the journal before use');
     return {height:row.height,hash:row.hash};
   }
-  const same=(a,b)=>a.height===b.height && a.hash===b.hash;
+  const same=(a:DBRow|Checkpoint,b:Checkpoint)=>a.height===b.height && a.hash===b.hash;
   const select='SELECT seq,eventId,height,address,symbol,amount,internal,payload FROM events';
-  const rowFor=(credit,point)=>{
+  const rowFor=(credit:Credit,point:Checkpoint)=>{
     const {height,txId,index,eventId,symbol,amount,from,operator,to}=credit;
     check(credit.blockHash===point.hash && height===point.height && hex(point.hash) &&
       typeof txId==='string' && /^[A-F0-9]{64}$/.test(txId) && Number.isSafeInteger(index) && index>=0 &&
@@ -116,19 +123,20 @@ export function openIndex(file,config,{readOnly=false}={}) {
   // This local consistency check cannot replace a certified verify() scan.
   const deliveries='SELECT e.*,b.hash FROM events e LEFT JOIN blocks b ON b.height=e.height';
   /** @param {Record<string,import('node:sqlite').SQLOutputValue>} row */
-  function checkedDelivery(row) {
+  function checkedDelivery(row:DBRow) {
     const {seq,hash,...stored}=row;
     try {
       if(typeof stored.payload!=='string'||typeof seq!=='number')throw Error('Invalid stored payload');
-      const credit=JSON.parse(stored.payload);
+      const credit:Credit=JSON.parse(stored.payload);
+      check(positive(stored.height)&&hex(hash),"Invalid delivery block");
       const expected=rowFor(credit,{height:stored.height,hash});
-      check(positive(seq) && Object.keys(expected).every(k=>expected[k]===stored[k]),'Delivery fields differ');
+      check(positive(seq) && Object.entries(expected).every(([k,v])=>v===stored[k]),'Delivery fields differ');
       return {...credit,seq,internal:!!stored.internal};
     } catch(cause) {
       throw Error('Inconsistent deposit record. Verify the journal before use',{cause});
     }
   }
-  function transaction(writing,fn) {
+  function transaction<T>(writing:boolean,fn:()=>T) {
     db.exec(writing?'BEGIN IMMEDIATE':'BEGIN');
     try {
       loadPolicy();
@@ -141,7 +149,7 @@ export function openIndex(file,config,{readOnly=false}={}) {
     }
   }
   const scanOptions={addresses:p.addresses,symbols:p.symbols,confirmations:p.confirmations};
-  async function sync(node,limit=32) {
+  async function sync(node:Orethium,limit=32) {
     check(!readOnly,'Read-only deposit index');
     check(positive(limit) && limit<=100,'Use a scan size of 1 to 100 blocks');
     let previous=cursor();
@@ -165,7 +173,7 @@ export function openIndex(file,config,{readOnly=false}={}) {
   }
 
   // Compare the saved prefix with a fresh certificate-verified scan. No writes.
-  async function verify(node) {
+  async function verify(node:Orethium) {
     const saved=cursor();
     const desk=await checkedSource(node,p,saved);
     const block=db.prepare('SELECT * FROM blocks WHERE height=?');
@@ -193,7 +201,7 @@ export function openIndex(file,config,{readOnly=false}={}) {
 
   function balances() {
     return transaction(false,()=>{
-      const rows=new Map();
+      const rows=new Map<string,{address:string;symbol:string;inbound:bigint;internal:bigint}>();
       // Lifetime credits can exceed both JS safe integers and SQLite SUM.
       for (const row of db.prepare(deliveries+' ORDER BY e.address,e.symbol,e.seq').iterate()) {
         const {to:address,symbol,amount,internal}=checkedDelivery(row);
@@ -212,7 +220,7 @@ export function openIndex(file,config,{readOnly=false}={}) {
     return transaction(false,()=>{
       const rows=db.prepare(deliveries+' WHERE e.seq>? ORDER BY e.seq LIMIT ?').all(after,limit+1);
       const items=rows.slice(0,limit).map(checkedDelivery);
-      return {network:p.network,cursor:cursor(),items,nextAfter:rows.length>limit?items.at(-1).seq:null};
+      return {network:p.network,cursor:cursor(),items,nextAfter:rows.length>limit?items.at(-1)!.seq:null};
     });
   }
   return {sync,verify,balances,history,close(){db.close()}};

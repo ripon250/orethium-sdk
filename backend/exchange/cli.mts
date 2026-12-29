@@ -15,7 +15,7 @@ function reader() {
   return new Orethium(url);
 }
 function print(obj:unknown) { console.log(JSON.stringify(obj)) }
-async function follow(index,node) {
+async function follow(index:ReturnType<typeof openIndex>,node:Orethium) {
   const stop=new AbortController();
   const done=()=>stop.abort();
   process.once('SIGINT',done);
@@ -40,7 +40,7 @@ async function follow(index,node) {
 /** @param {string[]} argv */
 async function main(argv:string[]) {
   const [action,policyPath,file,...args]=argv;
-  const max={init:0,sync:1,follow:0,verify:0,history:2,balances:0};
+  const max:Record<string,number>={init:0,sync:1,follow:0,verify:0,history:2,balances:0};
   if (!Object.hasOwn(max,action) || !policyPath || !file || args.length>max[action])
     throw Error('Usage: node exchange/cli.mjs init|sync|follow|verify|history|balances <policy.json> <index.sqlite> [page arguments]. See exchange/README.md');
   const info=statSync(policyPath);
@@ -64,4 +64,4 @@ async function main(argv:string[]) {
   } finally { index.close() }
 }
 try { await main(process.argv.slice(2)) }
-catch(error) { console.error(error.message); process.exitCode=1 }
+catch(error) { console.error(error instanceof Error?error.message:String(error)); process.exitCode=1 }
