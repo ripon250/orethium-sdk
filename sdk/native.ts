@@ -44,7 +44,48 @@ function checkPage(page:Page<NativeToken>,cursor:string,limit:number,owned:boole
   if(page.next!==null&&(page.rows.length!==limit||page.next!==cursor))throw Error('Invalid page cursor');
 }
 import type {Tx} from './index.mjs';
-const write=Symbol('verified-transfer');
+// Only the declared action fields are allowed over the wire. The verifying
+// gateway remains responsible for signature, chain-state and proof checks.
+const address=(value:unknown):value is string=>typeof value==='string' && /^OTH[A-Za-z2-7]{58}$/.test(value);
+const positive=(value:unknown):value is number=>amount(value)&&Number(value)>0;
+const cap=1_000_000_000_000_000;
+function allowedAction(tx:Tx,network:string,seats:number,actions:boolean):boolean {
+  const a=tx.action;
+  if(!a||typeof a!=='object'||Array.isArray(a)||a.network!==network||(!actions&&a.type!=='transfer'))return false;
+  const fields=(...keys:string[])=>Object.keys(a).every(k=>k==='type'||k==='network'||keys.includes(k));
+  const recipient=(to:unknown):to is string=>address(to)&&to!==tx.from;
+  const memo=()=>a.memo===undefined||a.memo===''||(typeof a.memo==='string'&&a.memo.length<=120&&
+    a.memo.trim().length>0&&!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(a.memo));
+  switch(a.type){
+    case 'transfer':
+      return fields('to','amount','memo')&&recipient(a.to)&&positive(a.amount)&&a.amount<=cap&&memo();
+    case 'multiTransfer': {
+      if(!fields('payments','memo')||!memo()||!Array.isArray(a.payments)||!a.payments.length||a.payments.length>2048)return false;
+      let total=0;
+      const seen=new Set<string>();
+      for(const payment of a.payments){
+        if(!payment||Object.keys(payment).sort().join(',')!=='amount,to'||!recipient(payment.to)||
+          seen.has(payment.to)||!positive(payment.amount)||payment.amount>cap-total)return false;
+        seen.add(payment.to);
+        total+=payment.amount;
+      }
+      return true;
+    }
+    case 'stake':
+    case 'unstake':
+      return fields('validator','amount')&&positive(a.validator)&&a.validator<=seats&&positive(a.amount)&&a.amount<=cap;
+    case 'claimRewards':
+      return fields();
+    case 'sendToken':
+      return fields('to','amount','symbol')&&recipient(a.to)&&positive(a.amount)&&typeof a.symbol==='string'&&
+        /^[A-Z][A-Z0-9]{1,11}$/.test(a.symbol)&&a.symbol!=='OTH';
+    case 'mine':
+      return fields('epoch','solution')&&amount(a.epoch)&&amount(a.solution)&&Number(a.solution)<=0xffff_ffff;
+    default:
+      return false;
+  }
+}
+const write=Symbol('verified-write');
 export class NativeReader {
   #pin:string;
   #url:string;
@@ -77,31 +118,28 @@ export class NativeReader {
     this.#network=head.network;
     return row.result;
   }
-  async [write](anchor:NativeHead,signed:readonly Tx[]):Promise<Snapshot<{ids:string[];previousTip:string}>>{
+  async [write](anchor:NativeHead,signed:readonly Tx[],actions:boolean):Promise<Snapshot<{ids:string[];previousTip:string}>>{
     const {genesis,network,height,tip,transactions}=anchor;
-    if(genesis!==this.#pin||!hex(tip)||!hex(network)||!amount(height)||!amount(transactions)||
+    if(!Array.isArray(anchor.leaderOrder)||![4,7].includes(anchor.leaderOrder.length)||genesis!==this.#pin||!hex(tip)||!hex(network)||!amount(height)||!amount(transactions)||
       (this.#network&&network!==this.#network)||height<this.#height||(height===this.#height&&tip!==this.#tip))
       throw Error('Stale or unpinned head');
-    if(!Array.isArray(signed)||!signed.length||signed.length>48)throw Error('Expected 1 to 48 signed transfers');
+    if(!Array.isArray(signed)||!signed.length||signed.length>48)throw Error('Expected 1 to 48 signed transactions');
     // Copy plain data once. Reject wallet objects or metadata before any I/O.
     const batch:Tx[]=structuredClone(signed);
     const ids=Array.from(batch,tx=>{
-      const a=tx?.action;
       const key=tx?.publicKey, sig=tx?.signature;
       if(!tx||Object.keys(tx).sort().join(',')!=='action,chainId,from,id,nonce,publicKey,signature'||
-        tx.chainId!=='orethium-local-1'||typeof tx.from!=='string'||!/^OTH[A-Za-z2-7]{58}$/.test(tx.from)||
+        tx.chainId!=='orethium-local-1'||!address(tx.from)||
         !amount(tx.nonce)||!tx.nonce||typeof tx.id!=='string'||!/^[A-F0-9]{64}$/.test(tx.id)||
         typeof key!=='string'||typeof sig!=='string'||key.length!==2668||sig.length!==51968||
         !/^B[A-P][A-Za-z0-9+/]*={0,2}$/.test(key)||!/^B[A-P][A-Za-z0-9+/]*={0,2}$/.test(sig)||
-        !a||a.type!=='transfer'||a.network!==network||!amount(a.amount)||!a.amount||
-        typeof a.to!=='string'||!/^OTH[A-Za-z2-7]{58}$/.test(a.to)||
-        Object.keys(a).some(k=>!['network','type','to','amount','memo'].includes(k))||
-        (a.memo!==undefined&&(typeof a.memo!=='string'||a.memo.length>120)))
-        throw Error('Expected signed Suite 04 transfer for this network');
+        !allowedAction(tx,network,anchor.leaderOrder.length,actions))
+        throw Error(actions?'Expected signed Suite 04 action for this network':'Expected signed Suite 04 transfer for this network');
       return tx.id;
     });
     if(new Set(ids).size!==ids.length)throw Error('Duplicate intent');
-    const result=await this.#request('oth_submitVerified',[tip,batch]);
+    if(batch.filter(tx=>tx.action.type==='mine').length>1)throw Error('Only one mining claim per block');
+    const result=await this.#request(actions?'oth_submitActions':'oth_submitVerified',[tip,batch]);
     if(result.previousTip!==tip||result.head.network!==network||result.head.height!==height+1||
       result.head.transactions!==transactions+ids.length||result.head.tip===tip||
       !Array.isArray(result.ids)||result.ids.length!==ids.length||ids.some((id,i)=>id!==result.ids[i]))
@@ -199,5 +237,7 @@ export class NativeReader {
  * Reconcile the original IDs through receiptSummary() before retrying. */
 export class NativeGateway extends NativeReader {
   constructor(pin:string,port=19780){super(pin,port)}
-  submitVerified(head:NativeHead,signed:readonly Tx[]){return this[write](head,signed)}
+  submitVerified(head:NativeHead,signed:readonly Tx[]){return this[write](head,signed,false)}
+  /** Explicit opt-in for the action allowlist. Requires a writable Build 23 gateway. */
+  submitActions(head:NativeHead,signed:readonly Tx[]){return this[write](head,signed,true)}
 }

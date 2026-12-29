@@ -97,6 +97,42 @@ echo $result['native']['liquid'], PHP_EOL;
 
 The class constructors take an optional third argument for the local reader port. Pass only configuration you control. The CLI examples read `OTH_READER_PORT` automatically.
 
+## Submit signed actions through the native Rust gateway
+
+Start `oth gateway GENESIS_PIN SOURCE_PORTS 19780` with the trusted genesis hash and a comma-separated list of local validator RPC ports. The TypeScript client connects only to loopback. Keep the gateway private. The read-only `oth reader` endpoint rejects writes.
+
+`NativeGateway.submitVerified(head, signed)` remains limited to ordinary native transfers. Build 23 adds `NativeGateway.submitActions(head, signed)` for the following allowlist. Both methods accept 1–48 already-signed Suite 04 transactions and require the exact current tip. Every action must include the installation's `network` ID. Check the full recipient addresses on the signing device.
+
+| Action | Additional fields |
+| --- | --- |
+| `transfer` | `to`, positive `amount` in micro-OTH and optional `memo` |
+| `multiTransfer` | Nonempty `payments` array of distinct `{to, amount}` rows and optional `memo` |
+| `stake`, `unstake` | `validator` seat number and positive `amount` in micro-OTH |
+| `claimRewards` | No additional fields |
+| `sendToken` | Issued-token `symbol`, `to` and positive `amount` in the token's smallest units |
+| `mine` | Current `epoch` and unsigned 32-bit `solution`. At most one mining claim per submitted block |
+
+The caller supplies a reviewed transaction list from a wallet and the head used to prepare it. Save the IDs before calling the gateway. This helper never requests a private key.
+
+~~~ts
+import {NativeGateway, type NativeHead} from './native.ts';
+import type {Tx} from './index.mjs';
+
+async function broadcast(pin:string, reviewedHead:NativeHead, signed:readonly Tx[]) {
+  const gateway = new NativeGateway(pin, 19780);
+  const head = await gateway.head();
+  if (head.tip !== reviewedHead.tip || head.network !== reviewedHead.network) {
+    throw Error('Refresh the review against the new tip');
+  }
+  const receipt = await gateway.submitActions(reviewedHead, signed);
+  return {height:receipt.head.height, tip:receipt.head.tip, ids:receipt.ids};
+}
+~~~
+
+The wire method is `oth_submitActions` with parameters `[tip, signedTransactions]`. The legacy method is `oth_submitVerified`. Each checks the submitted intent IDs against the finalized batch in order. The Rust gateway verifies execution, hybrid signatures and the returned certificate. The TypeScript client checks the configured genesis, network, previous tip, successor height and transaction count. The SDK checks action shape before sending. The validator also enforces active payout limits, balances, proof difficulty and authorization rules.
+
+A timeout, disconnect or mismatched reply leaves the outcome uncertain. Reconcile the exact original IDs before retrying. A tip check applies to this gateway request and adds no expiry to the signatures. Protect signed files as bearer authorizations.
+
 ## Reconcile a batch at one verified tip
 
 ~~~ts

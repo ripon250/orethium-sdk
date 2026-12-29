@@ -1,5 +1,10 @@
 # Orethium local API changes in 0.11
 
+## Build 23 native application services
+
+Use [the native portal](docs/PORTAL-23.md) for browser wallet and mining sessions and [the pool protocol](docs/POOL-23.md) for reviewed mining distributions. The native gateway JSON-RPC method `oth_submitActions` accepts two parameters, a verified head hash and 1 to 48 signed transactions. The action allowlist covers transfer, multiTransfer, stake, unstake, claimRewards, sendToken and mine. The aggregate JSON must fit the three MiB gateway bound. The reply returns the certified head, previous tip and transaction IDs in submission order. Reconcile the IDs on an uncertain result. Never send a seed or password to RPC.
+
+
 Read [the 0.11 integration guide](FEATURES-11.md#data-access) and [OpenAPI](http://127.0.0.1:19748/api/openapi.json) for the full node, merchant gateway and local mining relay.
 
 | GET | Response |
@@ -358,11 +363,11 @@ After committee replacement, supply the independently approved plan pin and sign
 
 ## Native signed transfers on loopback
 
-The optional Rust gateway accepts **oth_submitVerified** at POST /rpc. Parameters are the last verified tip as 64 lowercase hex characters and an array of 1 to 48 signed Suite 04 transfers for that network. Each successful response includes previousTip, ordered ids and a newly verified head. Clients must pin genesis, verify every ID and reconcile uncertain outcomes before retrying. The ordinary reader accepts only read methods. See the [gateway client and error handling](docs/BUILD-22.md#submit-through-an-independent-rust-gateway).
+The optional Rust gateway accepts **oth_submitVerified** at POST /rpc. Parameters are the last verified tip as 64 lowercase hex characters and an array of 1 to 48 signed Suite 04 transfers for that network. Each successful response includes previousTip, ordered ids and a newly verified head. Clients must pin genesis, verify every ID and reconcile uncertain outcomes before retrying. The ordinary reader accepts only read methods. See the [gateway client and error handling](docs/BUILD-23.md#submit-through-an-independent-rust-gateway).
 
-## Build 22 native reader and gateway
+## Build 23 native reader and gateway
 
-Use a pinned native reader port for these calls. The application server and raw validator RPC have their own route sets. See the [native reader](docs/BUILD-22.md#run-a-separate-verified-reader) for initialization.
+Use a pinned native reader port for these calls. The application server and raw validator RPC have their own route sets. See the [native reader](docs/BUILD-23.md#run-a-separate-verified-reader) for initialization.
 
 The standalone reader and signed gateway also serve GET requests from local programs. The routes are /api/head, /api/validators, /api/supply, /api/mining, /api/blocks, /api/tokens, /api/account/ADDRESS, /api/portfolio/ADDRESS and /api/receipt/ID. Each result includes its verified head. Block and token pages contain up to 25 entries. Use JSON-RPC for cursors. A missing verified source produces HTTP 503. These routes do not unlock a wallet, create sessions or allow browser origins.
 
